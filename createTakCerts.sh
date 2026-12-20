@@ -11,8 +11,19 @@ cd /opt/tak/certs/
 #chmod+x to script
 chmod +x takUserCreateCerts_doNotRunAsRoot.sh
 
-echo "deleting existing certs, if they exist"
-sudo rm -vRf /opt/tak/certs/files
+# Deleting the existing CA invalidates every certificate it issued, so it needs a typed confirmation.
+if [ -d /opt/tak/certs/files ]; then
+    echo "/opt/tak/certs/files already exists. Replacing it destroys the current CA and every issued cert."
+    read -p "Type REPLACE-CA to delete it, anything else to stop: " replace_ca
+    if [ "$replace_ca" != "REPLACE-CA" ]; then
+        echo "Keeping the existing CA; stopping."
+        exit 1
+    fi
+    sudo rm -vRf /opt/tak/certs/files
+fi
+
+# Name of your personal admin client certificate (made by takUserCreateCerts_doNotRunAsRoot.sh).
+read -p 'Your admin certificate name (e.g. firstname.lastname): ' admincertvar
 
 
 #edit cert metadata
@@ -49,7 +60,7 @@ echo "creating certificates"
 #run script as tak user
 
 echo "switching to TAK user, creating certificates"
-sudo -u tak /opt/tak/certs/takUserCreateCerts_doNotRunAsRoot.sh
+sudo -u tak /opt/tak/certs/takUserCreateCerts_doNotRunAsRoot.sh "$admincertvar"
 
 echo "restarting tak server"
 sudo systemctl restart takserver
@@ -65,9 +76,9 @@ echo "configuring intermediate ca for use"
 sed -i 's|truststoreFile="certs/files/truststore-root.jks|truststoreFile="certs/files/truststore-intermediate-ca.jks|g' /opt/tak/CoreConfig.xml
 echo "complete"
 
-echo "enabling TAKserver signing, enrolled user certificates will be valid for 3650 days"
+echo "enabling TAKserver signing, enrolled user certificates will be valid for 365 days"
 
-sed -i 's|<vbm enabled="false"/>|<certificateSigning CA="TAKServer"><certificateConfig>\n<nameEntries>\n<nameEntry name="O" value="TAK"/>\n<nameEntry name="OU" value="TAK"/>\n</nameEntries>\n</certificateConfig>\n<TAKServerCAConfig keystore="JKS" keystoreFile="certs/files/intermediate-ca-signing.jks"  keystorePass="atakatak" validityDays="3650" signatureAlg="SHA256WithRSA" />\n</certificateSigning>\n <vbm enabled="false"/>|g' /opt/tak/CoreConfig.xml
+sed -i 's|<vbm enabled="false"/>|<certificateSigning CA="TAKServer"><certificateConfig>\n<nameEntries>\n<nameEntry name="O" value="TAK"/>\n<nameEntry name="OU" value="TAK"/>\n</nameEntries>\n</certificateConfig>\n<TAKServerCAConfig keystore="JKS" keystoreFile="certs/files/intermediate-ca-signing.jks"  keystorePass="atakatak" validityDays="365" signatureAlg="SHA256WithRSA" />\n</certificateSigning>\n <vbm enabled="false"/>|g' /opt/tak/CoreConfig.xml
 
 sed -i 's|<auth>|<auth x509useGroupCache="true">|g' /opt/tak/CoreConfig.xml
 
@@ -96,8 +107,8 @@ sleep 10s
 echo "promoting admin.pem to administrator"
 sudo java -jar /opt/tak/utils/UserManager.jar certmod -A /opt/tak/certs/files/admin.pem
 
-echo "promoting jpttara-ilwg.cap.gov.pem to administrator"
-sudo java -jar /opt/tak/utils/UserManager.jar certmod -A /opt/tak/certs/files/jpattara-ilwg.cap.gov.pem
+echo "promoting $admincertvar.pem to administrator"
+sudo java -jar /opt/tak/utils/UserManager.jar certmod -A "/opt/tak/certs/files/$admincertvar.pem"
 
 echo "restarting tak server"
 sudo systemctl restart takserver
